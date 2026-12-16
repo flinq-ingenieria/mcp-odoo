@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Read guard (`ODOO_MCP_BLOCKED_MODELS`, `ODOO_MCP_BLOCKED_FIELDS`): limits a
+  server to ORM reads and keeps chosen models and fields out of reach, also as
+  search filters, sort orders, groupings or through relations. Off by default.
+
 ## [1.3.2] - 2026-08-19
 
 ### Changed

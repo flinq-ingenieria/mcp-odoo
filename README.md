@@ -262,6 +262,7 @@ Optional environment variables:
 | `ODOO_MCP_ASYNC_RESULT_TTL` | `3600` | Seconds a finished background task result stays pollable. |
 | `ODOO_MCP_KNOWLEDGE_MAX_DOCS` | `5000` | Total documents allowed across all local BM25 knowledge indexes. |
 | `ODOO_MCP_FIELD_POLICY_FILE` | shared policy file | Field ACL policy (a `field_acl` key in the policy file, or a dedicated file here). Denied fields are removed from every read path. See [docs/field-acl.md](docs/field-acl.md). |
+| `ODOO_MCP_BLOCKED_MODELS` / `ODOO_MCP_BLOCKED_FIELDS` | unset | CSV with `*` wildcards. Setting either turns on the read guard: every Odoo call must be an ORM read, and blocked models and fields cannot be read, filtered, sorted, grouped or reached through a relation. See [docs/field-acl.md](docs/field-acl.md#read-guard). |
 | `ODOO_MCP_CROSS_INSTANCE_WORKERS` | `4` | Bounded concurrency for cross-instance fan-out tools. |
 | `MCP_CHATTER_DIRECT` | `0` | Truthy → `chatter_post` skips the approval token gate and posts immediately. |
 | `MCP_ALLOW_REMOTE_HTTP` | `0` | Truthy → permit non-local HTTP binds (still requires external auth/TLS). |

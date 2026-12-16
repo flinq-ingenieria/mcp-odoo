@@ -86,6 +86,30 @@ withheld, so it does not hallucinate their absence or values.
 - **Server-side only.** A different client using the same Odoo credential
   directly (not through this MCP server) is unaffected.
 
+- **A denied field can still be used as a search filter or sort order** in
+  `search_records`, so a determined caller can infer its value. Use the read
+  guard below when that matters.
+
+## Read guard
+
+For a credential that can do far more than the agent should, such as an
+administrator's API key, set `ODOO_MCP_BLOCKED_MODELS` and/or
+`ODOO_MCP_BLOCKED_FIELDS`:
+
+```bash
+ODOO_MCP_BLOCKED_MODELS='ir.config_parameter,ir.mail_server,hr.payslip*'
+ODOO_MCP_BLOCKED_FIELDS='*password*,*secret*,*token*'
+```
+
+Field ACL works tool by tool; the guard checks every call to Odoo, so it also
+covers resources, curated tools and reports. Only ORM read methods are allowed,
+whatever the write settings say. Blocked models and fields cannot be read,
+counted, filtered, sorted, grouped, or reached through a relation
+(`employee_id.slip_ids.net_wage`). A call it cannot interpret is refused.
+
+It does not inspect text: a secret written in a note, a description or the code
+of a server action is still readable.
+
 ## Threat model
 
 **Protects against:** an AI agent (or a prompt-injected one) reading

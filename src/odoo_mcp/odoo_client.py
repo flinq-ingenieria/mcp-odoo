@@ -24,6 +24,7 @@ from .diagnostics import (
     READ_ONLY_METHODS,
     sanitize_odoo_error,
 )
+from .read_guard import ReadGuard
 
 SUPPORTED_TRANSPORTS = {"xmlrpc", "json2"}
 
@@ -121,6 +122,12 @@ class OdooClient:
         # Setup connections
         self._common: Any = None
         self._models: Any = None
+        # Its own metadata lookups skip the guard: they return no record data.
+        self._guard = ReadGuard.from_env(
+            lambda model: self._execute_once(
+                model, "fields_get", (), {"attributes": ["type", "relation"]}
+            )
+        )
 
         # Parse hostname for logging
         parsed_url = urllib.parse.urlparse(self.url)
@@ -221,6 +228,10 @@ class OdooClient:
         exponential backoff (ODOO_MCP_RETRY_ATTEMPTS / ODOO_MCP_RETRY_BACKOFF).
         Anything that may mutate data is never retried.
         """
+        # getattr: tests and plugins build clients without __init__.
+        guard = getattr(self, "_guard", None)
+        if guard is not None:
+            args, kwargs = guard.check(model, method, args, kwargs)
         kwargs = self._apply_lang_context(kwargs)
         extra_attempts = _retry_attempts() if method in READ_ONLY_METHODS else 0
         last_error: Exception | None = None
@@ -234,7 +245,8 @@ class OdooClient:
                 )
                 time.sleep(delay)
             try:
-                return self._execute_once(model, method, args, kwargs)
+                result = self._execute_once(model, method, args, kwargs)
+                return result if guard is None else guard.redact(method, result)
             except (
                 ConnectionError,
                 TimeoutError,
