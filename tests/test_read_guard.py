@@ -12,6 +12,9 @@ FIELDS = {
         "signup_token": {"type": "char"},
         "user_id": {"type": "many2one", "relation": "res.users"},
         "employee_ids": {"type": "one2many", "relation": "hr.employee"},
+        "user_ids": {"type": "one2many", "relation": "res.users"},
+        "child_ids": {"type": "one2many", "relation": "res.partner"},
+        "follower_ids": {"type": "many2many", "relation": "res.users"},
         "amount": {"type": "float"},
         "properties": {"type": "properties"},
     },
@@ -123,6 +126,63 @@ def test_ordinary_reads_still_work(client):
         "res.partner", "read_group", domain=domain, fields=["amount:sum"], groupby=["create_date:month"]
     )
     assert len(client.calls) == 3
+
+
+@pytest.fixture
+def writer(client, monkeypatch):
+    monkeypatch.setenv("ODOO_MCP_ENABLE_WRITES", "1")
+    monkeypatch.setenv("ODOO_MCP_READONLY_MODELS", "res.users*,ir.actions.*")
+    monkeypatch.setenv("ODOO_MCP_ALLOWED_SIDE_EFFECT_METHODS", "res.partner.action_ok,hr.payslip.action_ok")
+    writer = OdooClient("https://odoo.example", "db", "admin", "key")
+    writer.uid, writer._models, writer.calls = 2, client._models, client.calls
+    return writer
+
+
+@pytest.mark.parametrize(
+    "method, args",
+    [
+        ("create", [{"name": "B", "child_ids": [(0, 0, {"name": "C"})]}]),
+        ("create", [[{"name": "B"}, {"name": "C"}]]),
+        ("write", [[1], {"follower_ids": [(4, 2), (6, 0, [2])], "user_id": 2}]),
+        ("unlink", [[1]]),
+        ("message_post", [[1]]),
+        ("action_ok", [[1]]),
+        ("read", [[1], ["name"]]),
+    ],
+)
+def test_enabled_writes_reach_odoo(writer, method, args):
+    writer.execute_method("res.partner", method, *args)
+    assert writer.calls[-1][:2] == ("res.partner", method)
+
+
+@pytest.mark.parametrize(
+    "model, method, args, kwargs",
+    [
+        ("res.users", "write", [[2], {"login": "x"}], {}),
+        ("res.users", "unlink", [[2]], {}),
+        ("ir.actions.server", "create", [{"name": "x"}], {}),
+        ("ir.config_parameter", "create", [{"key": "x"}], {}),
+        ("hr.payslip", "action_ok", [[1]], {}),
+        ("res.partner", "action_other", [[1]], {}),
+        ("res.partner", "get_secrets", [[1]], {}),
+        ("res.partner", "export_data", [[1], ["signup_token"]], {}),
+        ("res.partner", "write", [[1], {"signup_token": "x"}], {}),
+        ("res.partner", "create", [[{"name": "ok"}, {"signup_token": "x"}]], {}),
+        ("res.partner", "create", [], {"vals_list": [{"signup_token": "x"}]}),
+        ("res.partner", "write", [[1], {"user_ids": [(1, 2, {"login": "x"})]}], {}),
+        ("res.partner", "write", [[1], {"user_ids": [(4, 2)]}], {}),
+        ("res.partner", "write", [[1], {"user_ids": [2]}], {}),
+        ("res.partner", "write", [[1], {"follower_ids": [(1, 2, {"login": "x"})]}], {}),
+        ("res.partner", "write", [[1], {"child_ids": [(1, 2, {"user_ids": [(2, 2)]})]}], {}),
+        ("res.partner", "write", [[1], {"child_ids": [(1, 2, {"signup_token": "x"})]}], {}),
+        ("res.partner", "write", [[1], {"child_ids": [{"signup_token": "x"}]}], {}),
+        ("res.partner", "create", [{"name": "B"}], {"context": {"default_signup_token": "x"}}),
+    ],
+)
+def test_writes_cannot_reach_protected_data(writer, model, method, args, kwargs):
+    with pytest.raises(ReadGuardError):
+        writer.execute_method(model, method, *args, **kwargs)
+    assert writer.calls == []
 
 
 def test_off_by_default(monkeypatch):

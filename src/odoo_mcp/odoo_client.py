@@ -846,6 +846,12 @@ def _validate_instances(
                     f"required key '{required}'."
                 )
     default = raw.get("default")
+    if raw.get("require_instance") is True:
+        if default is not None:
+            raise ValueError(
+                f"Config file {path}: use either 'default' or 'require_instance'."
+            )
+        return "", instances
     if default is None:
         if len(instances) == 1:
             default = next(iter(instances))
@@ -862,12 +868,21 @@ def _validate_instances(
     return str(default), instances
 
 
+def missing_instance_error(instances: dict[str, Any]) -> ValueError:
+    """For configurations with ``require_instance``, which have no default."""
+    return ValueError(
+        "Say which Odoo this is for: pass instance=<name>. "
+        f"Available instances: {sorted(instances)}"
+    )
+
+
 def load_instances_config() -> tuple[str, dict[str, dict[str, Any]]]:
     """
     Load named Odoo instance configurations.
 
     Returns:
-        tuple: (default_instance_name, {name: config_entry}). Legacy environment
+        tuple: (default_instance_name, {name: config_entry}). The name is empty
+        when the file sets "require_instance": true. Legacy environment
         variables or a flat config file yield a single instance named "default".
     """
     env_config = _env_config()
@@ -914,6 +929,8 @@ def load_config() -> dict[str, str]:
         dict: Configuration dictionary with url, db, username, password
     """
     default_name, instances = load_instances_config()
+    if not default_name:
+        raise missing_instance_error(instances)
     return cast(dict[str, str], instances[default_name])
 
 
@@ -977,6 +994,8 @@ def get_odoo_client() -> OdooClient:
         OdooClient: A configured Odoo client instance
     """
     default_name, instances = load_instances_config()
+    if not default_name:
+        raise missing_instance_error(instances)
     return build_odoo_client(instances[default_name], name=default_name)
 
 
@@ -990,6 +1009,8 @@ def get_odoo_client_for(instance: str | None = None) -> tuple[str, OdooClient]:
     """
     default_name, instances = load_instances_config()
     name = instance or default_name
+    if not name:
+        raise missing_instance_error(instances)
     if name not in instances:
         raise ValueError(
             f"Unknown Odoo instance {name!r}. "

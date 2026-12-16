@@ -21,7 +21,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import Annotations, ToolAnnotations
 from pydantic import BaseModel, Field
 
-from .odoo_client import OdooClient
+from .odoo_client import OdooClient, missing_instance_error
 from .schema_cache import _build_schema_cache
 from .agent_tools import select_smart_fields
 from .tool_helpers import (
@@ -174,7 +174,10 @@ def resolve_default_instance_name() -> str:
 def resolve_instance_name(instance: Optional[str]) -> str:
     """Resolve and validate an instance name from config without building a client."""
     if not instance:
-        return str(_srv().resolve_default_instance_name())
+        default_name = str(_srv().resolve_default_instance_name())
+        if not default_name:
+            raise missing_instance_error(_srv().load_instances_config()[1])
+        return default_name
     try:
         _, instances = _srv().load_instances_config()
     except FileNotFoundError:

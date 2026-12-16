@@ -8,7 +8,11 @@ All notable changes to this project will be documented in this file.
 
 - Read guard (`ODOO_MCP_BLOCKED_MODELS`, `ODOO_MCP_BLOCKED_FIELDS`): limits a
   server to ORM reads and keeps chosen models and fields out of reach, also as
-  search filters, sort orders, groupings or through relations. Off by default.
+  search filters, sort orders, groupings or through relations. With writes
+  enabled it protects them from changes too, plus `ODOO_MCP_READONLY_MODELS`.
+  Off by default.
+- `"require_instance": true` in a multi-instance config file, instead of
+  `"default"`: every call must name its Odoo instance.
 
 ## [1.3.2] - 2026-08-19
 

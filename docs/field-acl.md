@@ -103,9 +103,20 @@ ODOO_MCP_BLOCKED_FIELDS='*password*,*secret*,*token*'
 
 Field ACL works tool by tool; the guard checks every call to Odoo, so it also
 covers resources, curated tools and reports. Only ORM read methods are allowed,
-whatever the write settings say. Blocked models and fields cannot be read,
+unless `ODOO_MCP_ENABLE_WRITES=1`. Blocked models and fields cannot be read,
 counted, filtered, sorted, grouped, or reached through a relation
 (`employee_id.slip_ids.net_wage`). A call it cannot interpret is refused.
+
+With writes enabled, create, write, unlink, chatter posts and the methods in
+`ODOO_MCP_ALLOWED_SIDE_EFFECT_METHODS` also pass; `ODOO_MCP_ALLOW_UNKNOWN_METHODS`
+has no effect. Blocked models and fields cannot be written either, nor through
+the x2many commands of another record. List in `ODOO_MCP_READONLY_MODELS` the
+models that may be read but never changed. With an administrator's key that
+should include the ones that run code or grant permissions:
+
+```bash
+ODOO_MCP_READONLY_MODELS='res.users*,res.groups*,ir.actions.*,ir.cron*,ir.rule,ir.model*,base.automation'
+```
 
 It does not inspect text: a secret written in a note, a description or the code
 of a server action is still readable.

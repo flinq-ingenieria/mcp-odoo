@@ -1,4 +1,4 @@
-"""Opt-in guard on every RPC: reading only, and never certain models or fields.
+"""Opt-in guard on every RPC: never certain models or fields, and writes only if enabled.
 
 Meant for servers whose Odoo credential can do much more than the agent should
 (an administrator's API key, for example). It sits in ``OdooClient._execute``,
@@ -10,10 +10,13 @@ either variable (comma-separated, ``*`` wildcards):
 
 With it on:
 
-- only the ORM read methods listed in ``READ_SIGNATURES`` can be called;
+- only the ORM read methods listed in ``READ_SIGNATURES`` can be called. With
+  ``ODOO_MCP_ENABLE_WRITES=1``, also create, write, unlink, message_post and the
+  reviewed side-effect methods, but not on ``ODOO_MCP_READONLY_MODELS``;
 - blocked models cannot be read, counted, or reached through a relation;
 - blocked fields are removed from results, and cannot be used to filter, sort
-  or group either: those reveal a hidden value one guess at a time.
+  or group either: those reveal a hidden value one guess at a time. They cannot
+  be written, also not through the x2many commands of another record.
 
 Anything the guard cannot interpret is refused. It does not look inside text:
 a password written in a note is still readable.
@@ -28,6 +31,7 @@ from typing import Any
 
 BLOCKED_MODELS_ENV = "ODOO_MCP_BLOCKED_MODELS"
 BLOCKED_FIELDS_ENV = "ODOO_MCP_BLOCKED_FIELDS"
+READONLY_MODELS_ENV = "ODOO_MCP_READONLY_MODELS"
 
 # Allowed methods and the names of their positional arguments.
 READ_SIGNATURES: dict[str, tuple[str, ...]] = {
@@ -73,16 +77,31 @@ class ReadGuard:
         models: tuple[str, ...],
         fields: tuple[str, ...],
         fields_get: Callable[[str], dict[str, Any]],
+        readonly_models: tuple[str, ...] = (),
+        write_method_allowed: Callable[[str, str], bool] | None = None,
     ) -> None:
         self._models = models
         self._fields = fields
         self._fields_get = fields_get
+        self._readonly_models = readonly_models
+        self._write_method_allowed = write_method_allowed
         self._relations: dict[str, dict[str, Any]] = {}
 
     @classmethod
     def from_env(cls, fields_get: Callable[[str], dict[str, Any]]) -> ReadGuard | None:
         models, fields = _patterns(BLOCKED_MODELS_ENV), _patterns(BLOCKED_FIELDS_ENV)
-        return cls(models, fields, fields_get) if models or fields else None
+        if not models and not fields:
+            return None
+        # Imported here: write_policy ends up importing odoo_client.
+        from .write_policy import side_effect_method_allowed, writes_enabled
+
+        return cls(
+            models,
+            fields,
+            fields_get,
+            _patterns(READONLY_MODELS_ENV),
+            side_effect_method_allowed if writes_enabled() else None,
+        )
 
     def _field_blocked(self, name: str) -> bool:
         return any(fnmatchcase(name.lower(), pattern) for pattern in self._fields)
@@ -130,11 +149,57 @@ class ReadGuard:
                     raise ReadGuardError(f"Cannot verify the condition on {path!r}.")
                 self._check_domain(target, value)
 
+    def _check_writable(self, model: str) -> None:
+        self._check_model(model)
+        if any(fnmatchcase(model.lower(), pattern) for pattern in self._readonly_models):
+            raise ReadGuardError(f"Model {model} cannot be changed from this server.")
+
+    def _check_values(self, model: str, values: Any) -> None:
+        if not isinstance(values, dict):
+            raise ReadGuardError("Unsupported values.")
+        for name, value in values.items():
+            target = self._check_path(model, name)
+            if target is None or not isinstance(value, (list, tuple)):
+                continue
+            for command in value:
+                if isinstance(command, dict):
+                    raise ReadGuardError(f"Unsupported value for {name}.")
+                code = command[0] if isinstance(command, (list, tuple)) and command else None
+                # x2many commands: 0 creates, 1 updates and 2 deletes the other
+                # record. Linking changes it too, unless it is a many2many.
+                if code in (0, 1, 2) or self._relations[model][name]["type"] != "many2many":
+                    self._check_writable(target)
+                if code in (0, 1):
+                    self._check_values(target, command[2] if len(command) > 2 else None)
+
+    def _check_write(
+        self, model: str, method: str, args: tuple[Any, ...], kwargs: dict[str, Any]
+    ) -> None:
+        self._check_writable(model)
+        context = kwargs.get("context") or {}
+        if any(str(key).startswith("default_") for key in context):
+            raise ReadGuardError("Pass default values in the record's values, not in the context.")
+        if method in ("create", "write"):
+            # create(values or [values, ...]) and write(ids, values)
+            position = 0 if method == "create" else 1
+            if len(args) != position + 1 or set(kwargs) - {"context"}:
+                raise ReadGuardError(f"Unsupported arguments for {method}.")
+            records = args[position]
+            for values in records if isinstance(records, (list, tuple)) else [records]:
+                self._check_values(model, values)
+
     def check(
         self, model: str, method: str, args: tuple[Any, ...], kwargs: dict[str, Any]
     ) -> tuple[tuple[Any, ...], dict[str, Any]]:
         """Refuse the call, or return its arguments without blocked fields."""
         names = READ_SIGNATURES.get(method)
+        if names is None and self._write_method_allowed is not None:
+            if method not in ("create", "write", "unlink", "message_post") and (
+                not self._write_method_allowed(model, method)
+            ):
+                raise ReadGuardError(f"Method {model}.{method} is not allowed on this server.")
+            self._check_write(model, method, args, kwargs)
+            return args, kwargs
         if names is None or len(args) > len(names):
             raise ReadGuardError(f"Method {method} is not available: this server only reads.")
         self._check_model(model)
