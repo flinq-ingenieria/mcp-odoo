@@ -14,6 +14,16 @@ All notable changes to this project will be documented in this file.
 - `"require_instance": true` in a multi-instance config file, instead of
   `"default"`: every call must name its Odoo instance.
 
+### Fixed
+
+- `validate_write` no longer refuses fields that Odoo <= 16 marks readonly but
+  makes editable per state, such as `partner_id`, `invoice_date` and
+  `invoice_line_ids` on a draft `account.move`: `fields_get` now also asks for
+  `states`. On create such fields pass, and readonly fields without a `states`
+  override (such as `move_type`) are a warning instead of an error; on write
+  a state-dependent field is a warning and any other readonly field is still
+  an error.
+
 ## [1.3.2] - 2026-08-19
 
 ### Changed
