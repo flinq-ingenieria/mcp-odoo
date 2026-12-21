@@ -13,6 +13,11 @@ All notable changes to this project will be documented in this file.
   Off by default.
 - `"require_instance": true` in a multi-instance config file, instead of
   `"default"`: every call must name its Odoo instance.
+- `search_records` returns `total_count` (all matching records) and
+  `truncated` (more records after this page). `count` is still the page
+  length. A short page gives the total without another call; otherwise
+  `search_count` runs on the same domain, and a failure leaves both `null`
+  (upstream #80).
 
 ### Fixed
 
